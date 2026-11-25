@@ -11,6 +11,7 @@ import argparse, calendar, collections, glob, json, os, re, shutil, sqlite3, sys
 import xml.etree.ElementTree as ET
 
 NS = {'n': 'http://www.portalfiscal.inf.br/nfe'}
+VERSAO_MOTOR = '2.5.2'
 
 # ---------------------------------------------------------------- utilitarios
 def T(r, x, d=None):
@@ -173,6 +174,38 @@ class PDV:
         d = self.db.execute("select razao_social,inscricao_estadual,fone from dados_empresa limit 1").fetchone()
         self.empresa = dict(zip(('razao', 'ie', 'fone'), d)) if d else {}
 
+class Cadastro:
+    """Cadastro neutro em JSON, para sistemas que nao sao o PDV+ (ex.: K-Chef). Mesma interface da classe PDV.
+    Formato (todos os blocos opcionais):
+    {
+      "empresa":    {"razao": "...", "ie": "...", "fone": "..."},
+      "produtos":   [{"codigo": "123", "descricao": "...", "ncm": "21039091", "unidade": "UN", "eans": ["789..."]}],
+      "entradas":   [{"chave": "<44 digitos>", "data_lancamento": "2026-10-05", "itens": {"1": "123", "2": "456"}}],
+      "canceladas": ["<chave de NF-e/NFC-e cancelada>"]
+    }
+    "entradas.itens" liga o numero do item da NF-e do fornecedor (nItem) ao codigo proprio do produto."""
+    def __init__(self, caminho):
+        with open(caminho, encoding='utf-8-sig') as f: d = json.load(f)
+        self.prod = {}
+        for p in d.get('produtos') or []:
+            cod = str(p.get('codigo', '')).strip()
+            if not cod: continue
+            self.prod[cod] = dict(cod=cod, desc=str(p.get('descricao') or '').strip(), ncm=re.sub(r'\D', '', str(p.get('ncm') or '')),
+                                  un=str(p.get('unidade') or 'UN').strip() or 'UN',
+                                  eans={str(e).strip() for e in (p.get('eans') or []) if gtin_ok(str(e).strip())})
+        self.bycod = dict(self.prod)
+        self.item, self.data_entrada = {}, {}
+        for e in d.get('entradas') or []:
+            ch = re.sub(r'\D', '', str(e.get('chave', '')))
+            for n, cod in (e.get('itens') or {}).items():
+                cod = str(cod).strip()
+                if cod not in self.prod: self.prod[cod] = dict(cod=cod, desc='', ncm='', un='UN', eans=set())
+                self.item[(ch, str(int(n)))] = cod
+            if e.get('data_lancamento'): self.data_entrada[ch] = str(e['data_lancamento'])[:10].replace('-', '')
+        self.canceladas = {re.sub(r'\D', '', str(c)) for c in d.get('canceladas') or []}
+        emp = d.get('empresa') or {}
+        self.empresa = {k: emp.get(k) for k in ('razao', 'ie', 'fone') if emp.get(k)}
+
 # ---------------------------------------------------------------- geracao
 def gerar(a):
     avisos = set(); info = []
@@ -180,7 +213,7 @@ def gerar(a):
     canc = set()
     ent = carregar(materializar(a.entradas, tmp), 'entrada', avisos, canc)
     sai = carregar(materializar(a.saidas, tmp), 'saida', avisos, canc)
-    pdv = PDV(a.db) if a.db else None
+    pdv = PDV(a.db) if getattr(a, 'db', None) else (Cadastro(a.cadastro_json) if getattr(a, 'cadastro_json', None) else None)
     if pdv: canc |= pdv.canceladas
     custom_cfop = json.load(open(a.cfop_json)) if a.cfop_json else {}
 
@@ -321,7 +354,7 @@ def gerar(a):
     L75, L88 = [], []
     for cod in sorted(prod, key=lambda x: (int(x) if x.isdigit() else 10 ** 12, x)):
         xs = prod[cod]
-        if pdv and cod in pdv.bycod: p = pdv.bycod[cod]; desc, ncm, un, eans = p['desc'], p['ncm'], p['un'], set(p['eans'])
+        if pdv and cod in pdv.bycod and pdv.bycod[cod]['desc']: p = pdv.bycod[cod]; desc, ncm, un, eans = p['desc'], p['ncm'] or xs[0]['ncm'], p['un'], set(p['eans'])
         else:
             desc, ncm, un, eans = xs[0]['desc'], xs[0]['ncm'], xs[0]['un'], set()
             if len({(re.sub(r'[/\-]', ' ', ascii_(x['desc'])), x['ncm']) for x in xs}) > 1:
@@ -384,6 +417,13 @@ def gerar(a):
     for x in sorted(avisos): print('AVISO:', x)
     for x in erros[:20]: print('ERRO:', x)
     if len(erros) > 20: print(f'ERRO: ... e mais {len(erros) - 20} erros')
+    if getattr(a, 'json_saida', None):
+        res = dict(versao_motor=VERSAO_MOTOR, arquivo=os.path.abspath(caminho), linhas=len(linhas), cnpj=cnpj,
+                   periodo=f'{ano}-{mes:02d}', registros=dict(cnt), documentos=dict(resumo),
+                   valores={k: round(v, 2) for k, v in valores.items()},
+                   nfce_canceladas=[dict(data=d_, numero=n_, serie=s_) for d_, n_, s_ in sorted(nfce_canc)],
+                   info=info, avisos=sorted(avisos), erros=erros, codigo=1 if erros else 0)
+        with open(a.json_saida, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=2)
     return 1 if erros else 0
 
 def main():
@@ -399,7 +439,10 @@ def main():
     ap.add_argument('--data-entrada', choices=['emissao', 'lancamento'], default='emissao', help="data do reg 50 das entradas")
     ap.add_argument('--cfop-json', help='JSON {"6101":"2101"} para sobrescrever a tabela de CFOP de entrada')
     ap.add_argument('--saida-dir', default='.')
+    ap.add_argument('--cadastro-json', help='cadastro neutro (produtos, vinculos das entradas, canceladas) para sistemas que nao sao o PDV+; veja a classe Cadastro')
+    ap.add_argument('--json-saida', help='grava o resultado (arquivo, totais, avisos, erros) neste JSON')
     a = ap.parse_args()
+    if a.db and a.cadastro_json: ap.error('use --db (PDV+) ou --cadastro-json, nao os dois')
     if not (a.entradas or a.saidas): ap.error('informe --entradas e/ou --saidas')
     sys.exit(gerar(a))
 

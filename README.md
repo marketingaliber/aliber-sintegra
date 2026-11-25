@@ -37,6 +37,7 @@ anteriores ficam na pasta `versoes/`.
 | `versoes.py` | Troca de versão pelo técnico (lista, baixa e instala) |
 | `envio.py` | Envio pelo Gmail e proteção da senha (DPAPI do Windows) |
 | `GERAR_EXE.bat` | Gera o `AliberSintegra.exe` (PyInstaller) num Windows com Python |
+| `integracao/` | Kit para outros sistemas (ex.: K-Chef): motor por linha de comando, cadastro JSON, resultado JSON |
 | `instalador/` | Script NSIS do instalador `Instalar-AliberSintegra-X.Y.exe` e pacotes offline (openpyxl) |
 
 ## Como gerar

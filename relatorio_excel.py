@@ -357,3 +357,69 @@ def _resumo(ws, sub, mm, aaaa, entradas, saidas, ult_e, ult_ie, ult_s, ult_is):
             'nota e item a item, com filtro. Canceladas aparecem em vermelho na aba Saídas.').font = \
         Font(name=FONTE, size=9, italic=True, color='555555')
     ws.sheet_view.showGridLines = False
+
+
+# ---------------- uso por linha de comando (integracao com outros sistemas, ex.: K-Chef) ----------------
+def organizar(entradas, saidas, destino, canceladas=()):
+    """Copia XMLs de pastas/.zip em qualquer organizacao para o layout que gerar_excel espera:
+    destino/entradas/<chave>-nfe.xml e destino/saidas/{autorizadas,canceladas}/<chave>-nfe.xml (+ -can.xml)."""
+    import shutil, tempfile
+    tmp = tempfile.mkdtemp()
+    for d in ('entradas', 'saidas/autorizadas', 'saidas/canceladas'):
+        os.makedirs(os.path.join(destino, d), exist_ok=True)
+    canc, eventos, notas = set(canceladas), {}, []
+    for origem, tipo in ((entradas, 'E'), (saidas, 'S')):
+        if not origem:
+            continue
+        for p in gerar_sintegra.materializar(origem, tmp):
+            try:
+                r = ET.parse(p).getroot()
+            except ET.ParseError:
+                continue
+            tag = r.tag.split('}')[-1]
+            if tag == 'procEventoNFe':
+                if _t(r.find(f'.//{N}infEvento'), 'n:tpEvento') == '110111':
+                    ch = _t(r.find(f'.//{N}infEvento'), 'n:chNFe'); canc.add(ch); eventos[ch] = p
+                continue
+            inf = r.find(f'.//{N}infNFe')
+            if inf is None or r.find(f'.//{N}protNFe') is None:
+                continue
+            notas.append((tipo, (inf.get('Id') or '')[3:], p))
+    for tipo, ch, p in notas:
+        if tipo == 'E':
+            shutil.copyfile(p, os.path.join(destino, 'entradas', f'{ch}-nfe.xml'))
+        else:
+            sub = 'canceladas' if ch in canc else 'autorizadas'
+            shutil.copyfile(p, os.path.join(destino, 'saidas', sub, f'{ch}-nfe.xml'))
+            if ch in eventos:
+                shutil.copyfile(eventos[ch], os.path.join(destino, 'saidas', sub, f'{ch}-can.xml'))
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    import argparse, json, shutil, tempfile
+    ap = argparse.ArgumentParser(description='Relatorio Excel de entradas e saidas a partir dos XMLs do mes.')
+    ap.add_argument('--entradas', help='pasta/.zip com XMLs de NF-e de entrada')
+    ap.add_argument('--saidas', help='pasta/.zip com XMLs de saida (NFC-e/NF-e) e eventos de cancelamento')
+    ap.add_argument('--periodo', required=True, help='AAAA-MM')
+    ap.add_argument('--razao', default=''); ap.add_argument('--cnpj', default='')
+    ap.add_argument('--cadastro-json', help='mesmo JSON do gerar_sintegra (usa "canceladas" e "entradas.data_lancamento")')
+    ap.add_argument('--saida', required=True, help='caminho do .xlsx a gerar')
+    a = ap.parse_args()
+    canc, lanc = [], {}
+    if a.cadastro_json:
+        with open(a.cadastro_json, encoding='utf-8-sig') as f:
+            d = json.load(f)
+        canc = [re.sub(r'\D', '', str(c)) for c in d.get('canceladas') or []]
+        lanc = {re.sub(r'\D', '', str(e.get('chave', ''))): str(e['data_lancamento']) for e in d.get('entradas') or []
+                if e.get('data_lancamento')}
+    tmp = tempfile.mkdtemp()
+    try:
+        organizar(a.entradas, a.saidas, tmp, canc)
+        print(gerar_excel(tmp, a.periodo, lanc, dict(razao=a.razao, cnpj=a.cnpj), a.saida))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    main()

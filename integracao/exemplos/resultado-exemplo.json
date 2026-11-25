@@ -1,0 +1,15 @@
+{
+  "versao_motor": "2.5.2",
+  "arquivo": "C:\\KChef\\Sintegra\\2026-10\\SINTEGRA-98765432000188-2026-10.TXT",
+  "linhas": 412,
+  "cnpj": "98765432000188",
+  "periodo": "2026-10",
+  "registros": {"50": 6, "53": 1, "54": 18, "61": 52, "75": 120, "88": 35},
+  "documentos": {"NF-e entrada": 6, "NFC-e autorizada": 980, "NFC-e cancelada": 4},
+  "valores": {"NF-e entrada": 8450.37, "NFC-e": 61230.90},
+  "nfce_canceladas": [{"data": "20261012", "numero": 456, "serie": "3"}],
+  "info": ["2 nota(s) com diferenca de centavos entre a soma dos itens e o total (rateio de taxa de servico/desconto); usado o total da nota (diferenca total R$ 0.02)."],
+  "avisos": ["NF-e 1234 (entrada): tem IPI; registro 51 (IPI) nao e gerado por este script."],
+  "erros": [],
+  "codigo": 0
+}
