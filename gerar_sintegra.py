@@ -11,7 +11,7 @@ import argparse, calendar, collections, glob, json, os, re, shutil, sqlite3, sys
 import xml.etree.ElementTree as ET
 
 NS = {'n': 'http://www.portalfiscal.inf.br/nfe'}
-VERSAO_MOTOR = '2.5.2'
+VERSAO_MOTOR = '2.6.0'
 
 # ---------------------------------------------------------------- utilitarios
 def T(r, x, d=None):
@@ -57,6 +57,12 @@ CFOP_ENTRADA = {  # CFOP do fornecedor (saida) -> CFOP de entrada para REVENDA
     '5201': '1202', '5202': '1202', '6201': '2202', '6202': '2202',   # devolucao de compra -> devolucao de venda
     '5551': '1551', '6551': '2551', '5556': '1556', '6556': '2556',
 }
+CFOP_ST = {'5401', '5403', '5405', '6401', '6403', '6404', '6405'}
+def cfop_uso_consumo(c):
+    """CFOP de entrada para USO E CONSUMO (sem credito): ST -> 1407/2407; demais -> 1556/2556 (7xxx -> 3556)."""
+    pre = {'5': '1', '6': '2', '7': '3', '1': '1', '2': '2', '3': '3'}.get(c[:1], '1')
+    return pre + ('407' if c in CFOP_ST or c[1:] in ('407', '403') else '556')
+
 def cfop_entrada(c, custom, avisos):
     if c in custom: return custom[c]
     if c in CFOP_ENTRADA: return CFOP_ENTRADA[c]
@@ -180,10 +186,14 @@ class Cadastro:
     {
       "empresa":    {"razao": "...", "ie": "...", "fone": "..."},
       "produtos":   [{"codigo": "123", "descricao": "...", "ncm": "21039091", "unidade": "UN", "eans": ["789..."]}],
-      "entradas":   [{"chave": "<44 digitos>", "data_lancamento": "2026-10-05", "itens": {"1": "123", "2": "456"}}],
+      "entradas":   [{"chave": "<44 digitos>", "data_lancamento": "2026-10-05", "itens": {"1": "123", "2": "456"},
+                      "uso_consumo": false, "itens_uso_consumo": ["3"], "cfop": {"4": "1949"}}],
       "canceladas": ["<chave de NF-e/NFC-e cancelada>"]
     }
-    "entradas.itens" liga o numero do item da NF-e do fornecedor (nItem) ao codigo proprio do produto."""
+    "entradas.itens" liga o numero do item da NF-e do fornecedor (nItem) ao codigo proprio do produto.
+    "uso_consumo": true marca a nota inteira como uso e consumo; "itens_uso_consumo" marca so alguns itens (nItem).
+    Uso e consumo: CFOP 1556/2556 (ou 1407/2407 se o fornecedor mandou com ST) e sem credito de ICMS.
+    "cfop" fixa o CFOP de entrada de um item (nItem -> CFOP), acima de tudo."""
     def __init__(self, caminho):
         with open(caminho, encoding='utf-8-sig') as f: d = json.load(f)
         self.prod = {}
@@ -195,8 +205,14 @@ class Cadastro:
                                   eans={str(e).strip() for e in (p.get('eans') or []) if gtin_ok(str(e).strip())})
         self.bycod = dict(self.prod)
         self.item, self.data_entrada = {}, {}
+        self.uso_nota, self.uso_item, self.cfop_item = set(), set(), {}
         for e in d.get('entradas') or []:
             ch = re.sub(r'\D', '', str(e.get('chave', '')))
+            if e.get('uso_consumo') is True: self.uso_nota.add(ch)
+            for n in e.get('itens_uso_consumo') or []: self.uso_item.add((ch, str(int(n))))
+            for n, cf in (e.get('cfop') or {}).items():
+                cf = re.sub(r'\D', '', str(cf))
+                if len(cf) == 4: self.cfop_item[(ch, str(int(n)))] = cf
             for n, cod in (e.get('itens') or {}).items():
                 cod = str(cod).strip()
                 if cod not in self.prod: self.prod[cod] = dict(cod=cod, desc='', ncm='', un='UN', eans=set())
@@ -215,6 +231,11 @@ def gerar(a):
     sai = carregar(materializar(a.saidas, tmp), 'saida', avisos, canc)
     pdv = PDV(a.db) if getattr(a, 'db', None) else (Cadastro(a.cadastro_json) if getattr(a, 'cadastro_json', None) else None)
     if pdv: canc |= pdv.canceladas
+    uso = carregar(materializar(getattr(a, 'entradas_uso_consumo', None), tmp), 'entrada', avisos, canc)
+    uso_notas = set(uso) | set(getattr(pdv, 'uso_nota', ()) or ())
+    uso_itens = set(getattr(pdv, 'uso_item', ()) or ()); cfop_itens = dict(getattr(pdv, 'cfop_item', {}) or {})
+    ent = {**ent, **uso}
+    n_uso = collections.Counter()
     custom_cfop = json.load(open(a.cfop_json)) if a.cfop_json else {}
 
     alld = {**ent, **sai}
@@ -288,6 +309,7 @@ def gerar(a):
             for i in its:
                 pid = pdv.item.get((chave, str(i['n'])))
                 if pid: i['cod'] = pdv.prod[pid]['cod']
+                elif chave in uso_notas or (chave, str(i['n'])) in uso_itens: pass  # uso e consumo nao entra no estoque
                 else: avisos.add(f'{rot}: item {i["n"]} sem vinculo no PDV+; usei o codigo do fornecedor {i["cod"]}.')
 
         # --- NFC-e -> registros 61/61R
@@ -306,7 +328,13 @@ def gerar(a):
         if cancelada:
             L50.append((dt, num, base + '0000P' + nm(0, 13) * 5 + nm(0, 4) + 'S'))
             resumo['NF-e cancelada'] += 1; continue
-        for i in its: i['cf'] = cfop_entrada(i['cfop'], custom_cfop, avisos) if tipo == 'E' else i['cfop']
+        for i in its:
+            if tipo != 'E': i['cf'] = i['cfop']; continue
+            k = (chave, str(i['n']))
+            if k in cfop_itens: i['cf'] = cfop_itens[k]
+            elif chave in uso_notas or k in uso_itens:
+                i['cf'] = cfop_uso_consumo(i['cfop']); i['vbc'] = i['vicms'] = i['picms'] = 0.0; n_uso[chave] += 1  # sem credito
+            else: i['cf'] = cfop_entrada(i['cfop'], custom_cfop, avisos)
         ajustar_centavos(its, vnf, ajustes)
         if abs(sum(total_item(i) for i in its) - vnf) > 0.02:
             avisos.add(f'{rot}: soma dos itens {sum(total_item(i) for i in its):.2f} difere do vNF {vnf:.2f}.')
@@ -325,6 +353,11 @@ def gerar(a):
             prod[i['cod']].append(i)
         resumo[f"NF-e {'entrada' if tipo=='E' else 'saida'}"] += 1; valores[f"NF-e {'entrada' if tipo=='E' else 'saida'}"] += vnf
 
+    if n_uso:
+        info.append(f'{len(n_uso)} nota(s) de entrada com {sum(n_uso.values())} item(ns) de uso e consumo '
+                    f'(CFOP 1556/2556, ou 1407/2407 com ST; sem credito de ICMS).')
+    for ch in sorted(set(uso) - set(n_uso)):
+        avisos.add(f'Nota de uso e consumo ...{ch[-8:]} nao entrou no arquivo (fora do periodo, cancelada ou de outro CNPJ).')
     if ajustes:
         info.append(f'{len(ajustes)} nota(s) com diferenca de centavos entre a soma dos itens e o total (rateio de taxa '
                     f'de servico/desconto); usado o total da nota (diferenca total R$ {sum(ajustes):.2f}).')
@@ -437,13 +470,14 @@ def main():
     ap.add_argument('--contato', help='padrao: razao social'); ap.add_argument('--telefone'); ap.add_argument('--fax', help='telefone do reg 10 (10 digitos); padrao zeros')
     ap.add_argument('--convenio', default='3'); ap.add_argument('--natureza', default='3'); ap.add_argument('--finalidade', default='1', help='1=normal, 2=retificacao total, 5=retificacao aditiva')
     ap.add_argument('--data-entrada', choices=['emissao', 'lancamento'], default='emissao', help="data do reg 50 das entradas")
+    ap.add_argument('--entradas-uso-consumo', help='pasta/.zip/.rar com XMLs de compras para USO E CONSUMO (todos os itens: 1556/2556, ou 1407/2407 com ST; sem credito de ICMS)')
     ap.add_argument('--cfop-json', help='JSON {"6101":"2101"} para sobrescrever a tabela de CFOP de entrada')
     ap.add_argument('--saida-dir', default='.')
     ap.add_argument('--cadastro-json', help='cadastro neutro (produtos, vinculos das entradas, canceladas) para sistemas que nao sao o PDV+; veja a classe Cadastro')
     ap.add_argument('--json-saida', help='grava o resultado (arquivo, totais, avisos, erros) neste JSON')
     a = ap.parse_args()
     if a.db and a.cadastro_json: ap.error('use --db (PDV+) ou --cadastro-json, nao os dois')
-    if not (a.entradas or a.saidas): ap.error('informe --entradas e/ou --saidas')
+    if not (a.entradas or a.saidas or a.entradas_uso_consumo): ap.error('informe --entradas e/ou --saidas')
     sys.exit(gerar(a))
 
 if __name__ == '__main__':

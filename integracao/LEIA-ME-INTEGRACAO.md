@@ -2,7 +2,7 @@
 
 Motor que gera o arquivo **SINTEGRA** (Convênio ICMS 57/95, layout do Validador SINTEGRA) a partir dos
 **XMLs autorizados** de NF-e (modelo 55) e NFC-e (modelo 65) de um mês, e o **relatório Excel** de entradas e saídas.
-É o mesmo motor do Aliber SINTEGRA usado pelos clientes do PDV+ (versão do motor: **2.5.2**), com arquivos já
+É o mesmo motor do Aliber SINTEGRA usado pelos clientes do PDV+ (versão do motor: **2.6.0**), com arquivos já
 aceitos no validador oficial e pela contabilidade.
 
 O sistema integrador (K-Chef) só precisa **chamar um programa de linha de comando** com as pastas de XML e alguns
@@ -32,6 +32,9 @@ gerar_sintegra.exe --entradas "C:\KChef\XML\Entradas\2026-10" --saidas "C:\KChef
 
 **Entradas (XML):**
 - `--entradas`: pasta ou `.zip` com os XMLs das **NF-e de compra** do mês (as notas lançadas no estoque).
+- `--entradas-uso-consumo` (opcional): pasta ou `.zip` com as **NF-e de compra para uso e consumo** (material de
+  limpeza, escritório, peças para uso próprio etc.), que não entram no estoque. Todos os itens dessas notas saem
+  como uso e consumo (veja a seção 2.1).
 - `--saidas`: pasta ou `.zip` com os XMLs de **NFC-e e NF-e emitidas** e os **eventos de cancelamento**
   (`procEventoNFe`, tpEvento 110111). Subpastas são lidas; a organização não importa.
 - Os XMLs devem ser os autorizados (`nfeProc`, com `protNFe`). NF-e de entrada com **assinatura alterada** não
@@ -67,7 +70,8 @@ Com ele, o K-Chef informa (todos os blocos são opcionais):
   "produtos":   [{"codigo": "205", "descricao": "REFRIGERANTE LATA 350ML", "ncm": "22021000",
                   "unidade": "UN", "eans": ["7894900011517"]}],
   "entradas":   [{"chave": "<44 dígitos da NF-e de compra>", "data_lancamento": "2026-10-05",
-                  "itens": {"1": "310", "2": "205"}}],
+                  "itens": {"1": "310", "2": "205"},
+                  "uso_consumo": false, "itens_uso_consumo": ["3"], "cfop": {"4": "1949"}}],
   "canceladas": ["<chave de NFC-e/NF-e cancelada>"]
 }
 ```
@@ -75,13 +79,33 @@ Com ele, o K-Chef informa (todos os blocos são opcionais):
   produtos que aparecem nas notas do mês.
 - `entradas.itens`: liga o **número do item na NF-e do fornecedor** (`det/@nItem`) ao **código do produto no
   K-Chef**, como ficou no lançamento da nota.
+- `entradas.uso_consumo`: `true` = a nota inteira é de uso e consumo.
+- `entradas.itens_uso_consumo`: lista de `nItem` que são uso e consumo (nota mista: parte revenda, parte consumo).
+- `entradas.cfop`: fixa o CFOP de entrada de um item (`nItem` → CFOP), acima de qualquer regra. Use só quando
+  o usuário escolher o CFOP manualmente na tela de entrada.
 - `canceladas`: chaves de documentos cancelados (complementa os eventos de cancelamento).
 - Arquivo em UTF-8.
+
+### 2.1 Uso e consumo
+
+Item marcado como uso e consumo (por `--entradas-uso-consumo`, `uso_consumo` ou `itens_uso_consumo`):
+- **CFOP 1556** (dentro do estado) / **2556** (de outro estado), quando o fornecedor mandou 5101–5106 / 6101–6106
+  (ou outro CFOP sem ST);
+- **CFOP 1407** / **2407**, quando o fornecedor mandou com substituição tributária (5401, 5403, 5405, 6401, 6403,
+  6404, 6405);
+- **sem crédito de ICMS**: base, alíquota e ICMS zerados nos registros 50/54 (o valor vai em "outras"); o ICMS ST
+  (registro 53) é mantido como veio na nota.
+- Item de uso e consumo sem vínculo em `entradas.itens` não gera aviso (usa o código do fornecedor no 54/75).
+
+Sugestão para a tela de entrada do K-Chef: uma caixa "Uso e consumo (não entra no estoque)" na nota e em cada item.
+Sem isso, o cliente pode guardar os XMLs de uso e consumo numa pasta separada e o motor recebe essa pasta em
+`--entradas-uso-consumo`.
 
 ## 3. Relatório Excel (opcional)
 
 ```
 relatorio_excel.exe --entradas "C:\...\Entradas\2026-10" --saidas "C:\...\Saidas\2026-10" --periodo 2026-10 ^
+  --entradas-uso-consumo "C:\...\UsoConsumo\2026-10" ^
   --razao "RESTAURANTE EXEMPLO LTDA" --cnpj 98765432000188 --cadastro-json "C:\...\cadastro-2026-10.json" ^
   --saida "C:\KChef\Sintegra\2026-10\RELATORIO-98765432000188-2026-10.xlsx"
 ```
@@ -93,7 +117,7 @@ As fórmulas são calculadas quando o Excel abre o arquivo.
 - NFC-e vão nos registros **61/61R** (resumo por dia e por item); canceladas entram na faixa de numeração do dia,
   sem valor. NF-e de entrada e de saída vão nos **50/53/54**.
 - CFOP de entrada é convertido a partir do CFOP do fornecedor (ex.: 5102→1102, 6102→2102, 6401→2403);
-  troque com `--cfop-json` se a contabilidade pedir outro.
+  troque com `--cfop-json` se a contabilidade pedir outro. Uso e consumo: 1556/2556 e 1407/2407 (seção 2.1).
 - Diferenças de centavos entre a soma dos itens e o total da nota (rateio de taxa de serviço/desconto) são
   ajustadas pelo total da nota (`vNF`).
 - Endereço sem número: o complemento do registro 11 sai como "SN" (exigência do validador).

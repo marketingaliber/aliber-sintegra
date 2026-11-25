@@ -24,3 +24,7 @@ programa: explique em português simples, com passo a passo, e entregue o result
   idêntico ao validado (quando o gerador não mudou de propósito).
 - Advertências conhecidas e aceitas do validador: "Série inválida" no registro 61 (série numérica da
   NFC-e; o manual só prevê letras) e "Base de cálculo do ICMS" no 61R (Simples Nacional, sem ICMS).
+- Uso e consumo (motor 2.6.0, pedido para a Apice/K-Chef): `--entradas-uso-consumo <pasta>` ou, no cadastro-json,
+  `entradas[].uso_consumo` / `itens_uso_consumo` / `cfop` por item. CFOP 1556/2556 (sem ST) ou 1407/2407 (fornecedor
+  com 5401/5403/5405/6401/6403/6404/6405), sem crédito (BC, alíquota e ICMS zerados nos 50/54). Sem marcação a saída
+  é idêntica à 2.5.2 (fluxo do PDV+ não usa essas opções). O app (VERSAO 2.5.2) não mudou de comportamento.

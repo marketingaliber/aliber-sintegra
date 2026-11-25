@@ -166,8 +166,23 @@ def _doc(d):
     return d
 
 
-def gerar_excel(xmldir, periodo, lancamento, empresa, destino):
+def cfop_ent(chave, i, uso):
+    """CFOP de entrada como no SINTEGRA. uso = dict(notas=set, itens={(chave,nItem)}, cfop={(chave,nItem): cfop})."""
+    k = (chave, str(i['n']))
+    if k in uso.get('cfop', {}): return uso['cfop'][k]
+    if chave in uso.get('notas', ()) or k in uso.get('itens', ()): return gerar_sintegra.cfop_uso_consumo(i['cfop'])
+    return gerar_sintegra.cfop_entrada(i['cfop'], {}, set())
+
+
+def gerar_excel(xmldir, periodo, lancamento, empresa, destino, uso=None):
+    uso = uso or {}
     entradas, saidas = coletar(xmldir, periodo)
+    for d in entradas:  # uso e consumo: CFOP 1556/1407 e sem credito de ICMS (igual ao SINTEGRA)
+        for i in d['itens']:
+            i['cf'] = cfop_ent(d['chave'], i, uso)
+            if (d['chave'] in uso.get('notas', ()) or (d['chave'], str(i['n'])) in uso.get('itens', ())) \
+                    and (d['chave'], str(i['n'])) not in uso.get('cfop', {}):
+                i['vbc'] = i['vicms'] = i['picms'] = 0.0
     mm, aaaa = periodo[5:], periodo[:4]
     sub = f'{empresa.get("razao", "")}  ·  CNPJ {_doc(empresa.get("cnpj", ""))}  ·  Período {mm}/{aaaa}'
     wb = Workbook()
@@ -204,7 +219,7 @@ def gerar_excel(xmldir, periodo, lancamento, empresa, destino):
     for d in entradas:
         for i in d['itens']:
             linhas.append([d['emissao'], d['num'], d['emit_nome'], i['n'], i['cod'], i['desc'], i['ncm'], i['cfop'],
-                           gerar_sintegra.cfop_entrada(i['cfop'], {}, set()), i['cst'], i['un'], i['q'], i['vun'],
+                           i['cf'], i['cst'], i['un'], i['q'], i['vun'],
                            i['vprod'], i['vdesc'], i['vbc'], i['picms'], i['vicms'], i['vbcst'], i['vst'], i['vipi']])
     fm = ['dd/mm/yyyy', '0', None, '0', '@', None, '@', '@', '@', '@', None, QTD, '#,##0.0000', MOEDA, MOEDA, MOEDA,
           '0.00', MOEDA, MOEDA, MOEDA, MOEDA]
@@ -315,7 +330,7 @@ def _resumo(ws, sub, mm, aaaa, entradas, saidas, ult_e, ult_ie, ult_s, ult_is):
     linha = 14
     secao(linha, 'Entradas por CFOP (CFOP de entrada, como no SINTEGRA)')
     cab(linha + 1, ['CFOP', 'Itens', 'Valor dos produtos (R$)', 'Base ICMS (R$)', 'ICMS (R$)'])
-    cf_ent = sorted({gerar_sintegra.cfop_entrada(i['cfop'], {}, set()) for d in entradas for i in d['itens']})
+    cf_ent = sorted({i['cf'] for d in entradas for i in d['itens']})
     ie = lambda col: f'{IE}!${col}$5:${col}${ult_ie}'
     r = linha + 2
     ini = r
@@ -404,19 +419,33 @@ def main():
     ap.add_argument('--periodo', required=True, help='AAAA-MM')
     ap.add_argument('--razao', default=''); ap.add_argument('--cnpj', default='')
     ap.add_argument('--cadastro-json', help='mesmo JSON do gerar_sintegra (usa "canceladas" e "entradas.data_lancamento")')
+    ap.add_argument('--entradas-uso-consumo', help='pasta/.zip com XMLs de compras para uso e consumo (1556/1407)')
     ap.add_argument('--saida', required=True, help='caminho do .xlsx a gerar')
     a = ap.parse_args()
-    canc, lanc = [], {}
+    canc, lanc, uso = [], {}, dict(notas=set(), itens=set(), cfop={})
     if a.cadastro_json:
         with open(a.cadastro_json, encoding='utf-8-sig') as f:
             d = json.load(f)
         canc = [re.sub(r'\D', '', str(c)) for c in d.get('canceladas') or []]
         lanc = {re.sub(r'\D', '', str(e.get('chave', ''))): str(e['data_lancamento']) for e in d.get('entradas') or []
                 if e.get('data_lancamento')}
+        for e in d.get('entradas') or []:
+            ch = re.sub(r'\D', '', str(e.get('chave', '')))
+            if e.get('uso_consumo') is True: uso['notas'].add(ch)
+            uso['itens'] |= {(ch, str(int(n))) for n in e.get('itens_uso_consumo') or []}
+            uso['cfop'].update({(ch, str(int(n))): re.sub(r'\D', '', str(c)) for n, c in (e.get('cfop') or {}).items()
+                                if len(re.sub(r'\D', '', str(c))) == 4})
     tmp = tempfile.mkdtemp()
     try:
         organizar(a.entradas, a.saidas, tmp, canc)
-        print(gerar_excel(tmp, a.periodo, lanc, dict(razao=a.razao, cnpj=a.cnpj), a.saida))
+        if a.entradas_uso_consumo:
+            t2 = tempfile.mkdtemp(dir=tmp)
+            for p in gerar_sintegra.materializar(a.entradas_uso_consumo, t2):
+                try: inf = ET.parse(p).getroot().find(f'.//{N}infNFe')
+                except ET.ParseError: continue
+                if inf is not None: uso['notas'].add((inf.get('Id') or '')[3:])
+            organizar(a.entradas_uso_consumo, None, tmp, canc)
+        print(gerar_excel(tmp, a.periodo, lanc, dict(razao=a.razao, cnpj=a.cnpj), a.saida, uso))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
