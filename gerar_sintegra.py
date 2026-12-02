@@ -11,7 +11,7 @@ import argparse, calendar, collections, glob, json, os, re, shutil, sqlite3, sys
 import xml.etree.ElementTree as ET
 
 NS = {'n': 'http://www.portalfiscal.inf.br/nfe'}
-VERSAO_MOTOR = '2.6.0'
+VERSAO_MOTOR = '2.6.1'
 
 # ---------------------------------------------------------------- utilitarios
 def T(r, x, d=None):
@@ -171,11 +171,17 @@ class PDV:
         self.bycod = {v['cod']: v for v in self.prod.values()}
         self.item = {}      # (chave, nItem) -> id_produto
         self.data_entrada = {}  # chave -> data de lancamento da entrada
+        self.sem_numero = 0  # itens lancados no PDV+ sem o numero do item da NF-e (ex.: acrescentados a mao)
         for ch, n, pid, dh in self.db.execute(
                 "select n.chave_acesso,i.numero_item_nota_fiscal,i.id_produto,e.data_hora from nota_fiscal_compra n "
                 "join entrada e on e.id_nota_fiscal_compra=n.id_nota_fiscal_compra "
-                "join entrada_item i on i.id_entrada=e.id_entrada where e.data_hora_deletado is null"):
-            self.item[(ch, str(int(n)))] = pid; self.data_entrada[ch] = dh[:10].replace('-', '')
+                "join entrada_item i on i.id_entrada=e.id_entrada "
+                "where e.data_hora_deletado is null and i.data_hora_deletado is null"):
+            if dh: self.data_entrada[ch] = str(dh)[:10].replace('-', '')
+            try:
+                self.item[(ch, str(int(n)))] = pid
+            except (TypeError, ValueError):
+                self.sem_numero += 1
         self.canceladas = {r[0] for r in self.db.execute("select chave_acesso from nota_fiscal where situacao=3")}
         d = self.db.execute("select razao_social,inscricao_estadual,fone from dados_empresa limit 1").fetchone()
         self.empresa = dict(zip(('razao', 'ie', 'fone'), d)) if d else {}
@@ -231,6 +237,9 @@ def gerar(a):
     sai = carregar(materializar(a.saidas, tmp), 'saida', avisos, canc)
     pdv = PDV(a.db) if getattr(a, 'db', None) else (Cadastro(a.cadastro_json) if getattr(a, 'cadastro_json', None) else None)
     if pdv: canc |= pdv.canceladas
+    if pdv and getattr(pdv, 'sem_numero', 0):
+        avisos.add(f'{pdv.sem_numero} item(ns) de entrada lancado(s) no PDV+ sem o numero do item da nota do fornecedor; '
+                   'esses itens ficam com o codigo do fornecedor no SINTEGRA.')
     uso = carregar(materializar(getattr(a, 'entradas_uso_consumo', None), tmp), 'entrada', avisos, canc)
     uso_notas = set(uso) | set(getattr(pdv, 'uso_nota', ()) or ())
     uso_itens = set(getattr(pdv, 'uso_item', ()) or ()); cfop_itens = dict(getattr(pdv, 'cfop_item', {}) or {})
@@ -287,7 +296,7 @@ def gerar(a):
 
     for chave, d in sorted(alld.items(), key=lambda kv: (T(kv[1]['inf'], 'n:ide/n:dhEmi'), kv[0])):
         inf = d['inf']; ide = inf.find('n:ide', NS); em = inf.find('n:emit', NS); de = inf.find('n:dest', NS)
-        num = int(T(ide, 'n:nNF')); ser = T(ide, 'n:serie', '0'); vnf = F(inf, 'n:total/n:ICMSTot/n:vNF')
+        num = int(T(ide, 'n:nNF') or 0); ser = T(ide, 'n:serie', '0'); vnf = F(inf, 'n:total/n:ICMSTot/n:vNF')
         emit_cnpj = T(em, 'n:CNPJ'); dest_cnpj = T(de, 'n:CNPJ') or T(de, 'n:CPF')
         rot = f"{'NFC-e' if d['mod']=='65' else 'NF-e'} {num}/{ser}"
         if emit_cnpj == cnpj and T(ide, 'n:tpNF') == '1': tipo = 'S'

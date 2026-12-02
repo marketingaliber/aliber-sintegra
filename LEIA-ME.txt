@@ -1,6 +1,13 @@
-ALIBER SINTEGRA - versao 2.5.2
+ALIBER SINTEGRA - versao 2.5.3
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+CORRECAO DA 2.5.3
+- "TypeError: int() argument must be ... not NoneType" ao gerar:
+  acontecia quando uma entrada do PDV+ tinha item sem o numero do item
+  da nota do fornecedor (ex.: item acrescentado a mao no lancamento).
+  Agora gera normalmente; esse item fica com o codigo do fornecedor e
+  aparece um aviso. Itens apagados da entrada deixam de ser lidos.
 
 CORRECAO DA 2.5.2
 - Erro "soma do reg 61 difere das NFC-e autorizadas" por centavos:
