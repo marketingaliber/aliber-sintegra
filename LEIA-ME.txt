@@ -1,6 +1,12 @@
-ALIBER SINTEGRA - versao 2.5.3
+ALIBER SINTEGRA - versao 2.5.4
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+CORRECAO DA 2.5.4
+- Envio: "Sem conexao com o Gmail ... Connection unexpectedly closed".
+  Quando a porta 465 e bloqueada ou derrubada (antivirus, firewall,
+  roteador), o programa tenta sozinho a porta 587 do Gmail. Se a conexao
+  cair no meio do envio, reconecta e tenta de novo.
 
 CORRECAO DA 2.5.3
 - "TypeError: int() argument must be ... not NoneType" ao gerar:

@@ -60,16 +60,41 @@ class ErroEnvio(Exception):
     pass
 
 
+# Formas de conectar no Gmail, na ordem. A 465 (SSL) e a padrao; a 587 (STARTTLS) e a alternativa quando
+# antivirus/firewall/roteador bloqueia ou derruba a 465 ("Connection unexpectedly closed").
+CONEXOES = (('ssl', 465), ('starttls', 587))
+
+
+def _abrir(modo, porta):
+    ctx = ssl.create_default_context()
+    if modo == 'ssl':
+        return smtplib.SMTP_SSL(SMTP_HOST, porta, context=ctx, timeout=60)
+    s = smtplib.SMTP(SMTP_HOST, porta, timeout=60)
+    s.ehlo(); s.starttls(context=ctx); s.ehlo()
+    return s
+
+
 def _conectar(usuario, senha):
-    try:
-        s = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORTA, context=ssl.create_default_context(), timeout=60)
-        s.login(usuario, senha.replace(' ', ''))
-        return s
-    except smtplib.SMTPAuthenticationError:
-        raise ErroEnvio('O Gmail recusou o login. Confira o e-mail do cliente e a senha de app '
-                        '(é a senha de 16 letras criada em "Senhas de app", não a senha normal do Gmail).')
-    except (socket.gaierror, socket.timeout, ConnectionError, OSError) as e:
-        raise ErroEnvio(f'Sem conexão com o Gmail (internet desligada ou bloqueada). Detalhe: {e}')
+    detalhes = []
+    for modo, porta in CONEXOES:
+        s = None
+        try:
+            s = _abrir(modo, porta)
+            s.login(usuario, senha.replace(' ', ''))
+            return s
+        except smtplib.SMTPAuthenticationError:
+            raise ErroEnvio('O Gmail recusou o login. Confira o e-mail do cliente e a senha de app '
+                            '(é a senha de 16 letras criada em "Senhas de app", não a senha normal do Gmail).')
+        except (socket.gaierror, socket.timeout, ConnectionError, ssl.SSLError, smtplib.SMTPException, OSError) as e:
+            detalhes.append(f'porta {porta}: {e or type(e).__name__}')
+            try:
+                s and s.close()
+            except Exception:
+                pass
+    raise ErroEnvio('Não consegui conectar ao Gmail (tentei as portas 465 e 587). Confira a internet deste '
+                    'computador. Se a internet estiver funcionando, o antivírus (proteção de e-mail / '
+                    'verificação de SSL) ou o firewall está bloqueando o envio: libere o Aliber SINTEGRA ou o '
+                    'acesso a smtp.gmail.com. Detalhe: ' + ' | '.join(detalhes))
 
 
 def _mensagem(remetente, nome, para, cc, assunto, texto, html, anexos):
@@ -124,7 +149,18 @@ def enviar(usuario, senha, para, cc, assunto, texto, html, anexos, nome='Aliber 
         for i, lote in enumerate(lotes, start=1):
             sufixo = f' (parte {i} de {len(lotes)})' if len(lotes) > 1 else ''
             m = _mensagem(usuario, nome, para, cc, assunto + sufixo, texto, html, lote)
-            s.send_message(m)
+            try:
+                s.send_message(m)
+            except (smtplib.SMTPServerDisconnected, ConnectionError, socket.timeout, ssl.SSLError):
+                # a conexao caiu no meio do envio: reconecta (465 ou 587) e tenta este e-mail mais uma vez
+                try:
+                    s.close()
+                except Exception:
+                    pass
+                s = _conectar(usuario, senha)
+                s.send_message(m)
+    except smtplib.SMTPServerDisconnected as e:
+        raise ErroEnvio(f'A conexão com o Gmail caiu durante o envio, mesmo depois de tentar de novo. Detalhe: {e}')
     except smtplib.SMTPException as e:
         raise ErroEnvio(f'O Gmail recusou o envio: {e}')
     finally:
