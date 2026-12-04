@@ -1,6 +1,17 @@
-ALIBER SINTEGRA - versao 2.6
+ALIBER SINTEGRA - versao 2.6.1
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+NOVIDADES DA 2.6.1 (antivirus bloqueando o envio)
+- Quando o envio pelo Gmail falha nas portas 465 e 587 ("Connection
+  unexpectedly closed"), o programa descobre se e o antivirus que esta
+  interceptando e diz o nome dele e o programa a liberar.
+- Novo: "Envio pelo Google (alternativo)" em Configuracoes. Um script
+  instalado na conta Gmail DO CLIENTE envia o e-mail pelo mesmo caminho
+  dos sites (porta 443), que o antivirus nao bloqueia. O remetente
+  continua sendo o cliente. Passo a passo em Configuracoes > "Como
+  instalar o envio pelo Google". Quando configurado, e usado primeiro;
+  o Gmail com senha de app fica de reserva.
 
 NOVIDADES DA 2.6 (envio automatico)
 - O envio automatico nao depende mais de reiniciar o computador: um

@@ -323,7 +323,8 @@ def executar(cfg, avisar, espera_inicial=45, dormir=time.sleep, hoje=None, teste
         if espera:
             dormir(espera * 60)
         try:
-            n = envio.enviar(cfg.get('email_cliente'), senha, para, cc, assunto, texto, html, anexos)
+            n = envio.enviar(cfg.get('email_cliente'), senha, para, cc, assunto, texto, html, anexos,
+                             alternativo=envio.alternativo_da_config(cfg))
             if not teste:
                 marcar_enviado(alvo, automatico=True)
             log(f'{pre}Enviado para {para} em {n} e-mail(s) (tentativa {tentativa})')
@@ -343,7 +344,8 @@ def executar(cfg, avisar, espera_inicial=45, dormir=time.sleep, hoje=None, teste
         except envio.ErroEnvio as e:
             ultima = str(e)
             log(f'{pre}Tentativa {tentativa} falhou: {e}')
-            if 'recusou o login' in ultima or 'não configurado' in ultima or 'limite do Gmail' in ultima:
+            if any(k in ultima for k in ('recusou o login', 'não configurado', 'limite do Gmail', 'recusou a chave',
+                                         'ainda não tem permissão', 'antivírus deste computador')):
                 break  # nao adianta repetir
     ULTIMO['motivo'] = ultima or ''
     if teste:
@@ -421,7 +423,8 @@ def _espera_apos(resultado, motivo):
     """Quanto esperar ate a proxima tentativa, conforme o que deu errado."""
     m = (motivo or '').lower()
     if resultado == 'falhou_envio':
-        if 'recusou o login' in m or 'não configurado' in m or 'limite do gmail' in m:
+        if any(k in m for k in ('recusou o login', 'não configurado', 'limite do gmail', 'recusou a chave',
+                                'ainda não tem permissão', 'antivírus deste computador')):
             return timedelta(hours=6)       # precisa de alguem corrigir: nao insistir
         return timedelta(minutes=30)        # internet / Gmail fora / bloqueio
     if resultado == 'bloqueado':

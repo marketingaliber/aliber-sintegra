@@ -3,11 +3,11 @@
 Gera o arquivo SINTEGRA (Convênio ICMS 57/95) direto do banco do PDV+ e envia para a contabilidade
 o SINTEGRA, os XMLs de entrada e saída e um relatório Excel de entradas e saídas.
 
-Versão atual: **2.6**
+Versão atual: **2.6.1**
 
 ## Download
 
-**[Baixar Instalar-AliberSintegra-2.6.exe](https://github.com/marketingaliber/aliber-sintegra/raw/main/versoes/Instalar-AliberSintegra-2.5.1.exe)**
+**[Baixar Instalar-AliberSintegra-2.6.1.exe](https://github.com/marketingaliber/aliber-sintegra/raw/main/versoes/Instalar-AliberSintegra-2.5.1.exe)**
 
 Na primeira instalação é preciso internet (o instalador baixa o Python oficial do python.org). Versões
 anteriores ficam na pasta `versoes/`.
@@ -50,6 +50,7 @@ Instruções de uso completas em `LEIA-ME.txt`.
 
 ## Histórico
 
+- **2.6.1**: identifica o antivírus que bloqueia o envio pelo Gmail; envio alternativo pelo Google Apps Script na conta do cliente (HTTPS, porta 443).
 - **2.6**: envio automático por vigia em segundo plano (confere a cada 5 min, tarefa agendada de hora em hora, novas tentativas automáticas, status na tela); mês sem notas gera arquivo sem movimento.
 - **2.5.4**: envio pelo Gmail tenta a porta 587 quando a 465 é bloqueada ("Connection unexpectedly closed") e reconecta se cair no meio.
 - **2.5.3**: entrada do PDV+ com item sem número do item da nota travava a geração (TypeError int/NoneType); agora gera com aviso.

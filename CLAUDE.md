@@ -27,6 +27,13 @@ programa: explique em português simples, com passo a passo, e entregue o result
   (`_espera_apos`). Estado em `estado.json`: `auto_ultima`, `auto_proxima`, `auto_aviso`. Dia 1º só a partir das 6h.
 - Mês sem nenhum XML: arquivo sem movimento (10, 11, 90) com endereço do cadastro do PDV+ (`PDV.empresa`).
 
+## Envio alternativo pelo Google (2.6.1)
+- Para antivírus/rede que derrubam o SMTP do Gmail (465 e 587, "Connection unexpectedly closed"): Google Apps Script
+  instalado na conta Gmail do CLIENTE (`envio.CODIGO_SCRIPT`, chave aleatória `alt_chave` na config), implantado como
+  App da Web (executar como Eu, acesso Qualquer pessoa). O app faz POST JSON em `alt_url` (o Google responde com 302
+  para o resultado). Usado primeiro quando configurado; SMTP com senha de app fica de reserva.
+- `envio.interceptador()` lê o emissor do certificado de smtp.gmail.com:465; se não for o Google, é o antivírus.
+
 ## Regras
 - Nunca subir dados de clientes (bancos .db, SINTEGRA .TXT, XMLs, planilhas).
 - Antes de publicar, regenerar o SINTEGRA de 09/2026 da Ubá Utilidades e conferir que continua

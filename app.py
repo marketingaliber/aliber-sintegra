@@ -1,12 +1,12 @@
 """Aliber SINTEGRA - gera o arquivo SINTEGRA direto do banco do PDV+."""
-import json, os, queue, shutil, subprocess, sys, threading, traceback, webbrowser
+import json, os, queue, re, shutil, subprocess, sys, threading, traceback, webbrowser
 from datetime import date, datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 import motor_pdv, envio, automatico, versoes
 
-VERSAO = '2.6'
+VERSAO = '2.6.1'
 APP_DIR = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'AliberSintegra')
 CONFIG = os.path.join(APP_DIR, 'config.json')
 
@@ -362,6 +362,12 @@ class App(tk.Tk):
         link = self._lbl(col_d, 'Abrir a página para criar a senha de app ↗', 9, AZUL, cursor='hand2')
         link.pack(anchor='w', pady=(4, 0))
         link.bind('<Button-1>', lambda ev: webbrowser.open('https://myaccount.google.com/apppasswords'))
+        campo(col_d, 'ENVIO PELO GOOGLE – alternativo (opcional)', 'alt_url', self.cfg.get('alt_url', ''),
+              'Use quando o antivírus ou a rede bloqueiam o envio pelo Gmail. O e-mail continua saindo da conta '
+              'do cliente.')
+        link2 = self._lbl(col_d, 'Como instalar o envio pelo Google ↗', 9, AZUL, cursor='hand2')
+        link2.pack(anchor='w', pady=(4, 0))
+        link2.bind('<Button-1>', lambda ev: self.abrir_envio_google(j, campos['alt_url']))
 
         var_auto = tk.BooleanVar(value=bool(self.cfg.get('auto', True)))
         cx = tk.Checkbutton(col_d, text='Gerar e enviar automaticamente todo mês', variable=var_auto, bg=BG, fg=TXT,
@@ -387,24 +393,32 @@ class App(tk.Tk):
                     messagebox.showwarning('E-mail', f'E-mail da contabilidade inválido: {em}', parent=j); return None
             if cliente and not envio.email_valido(cliente):
                 messagebox.showwarning('E-mail', 'E-mail do cliente inválido.', parent=j); return None
-            if var_auto.get() and not (contab and cliente and senha):
+            alt = campos['alt_url'].get().strip()
+            if alt and not re.match(r'^https://script\.google\.com/.+/exec$', alt):
+                messagebox.showwarning('Envio pelo Google', 'O endereço do envio pelo Google deve começar com '
+                                       'https://script.google.com/ e terminar com /exec.', parent=j); return None
+            if var_auto.get() and not (contab and cliente and (senha or alt)):
                 messagebox.showwarning('Envio automático', 'Para o envio automático, preencha o e-mail da '
-                                       'contabilidade, o e-mail do cliente e a senha de app.', parent=j); return None
+                                       'contabilidade, o e-mail do cliente e a senha de app (ou o envio pelo Google).',
+                                       parent=j); return None
             return dict(telefone=tel, contato=campos['contato'].get().strip(), banco=banco,
                         pasta=campos['pasta'].get().strip() or pasta_documentos(),
                         pasta_xml_originais=campos['pasta_xml_originais'].get().strip(),
-                        email_contabilidade='; '.join(contab), email_cliente=cliente, senha=senha, auto=var_auto.get())
+                        email_contabilidade='; '.join(contab), email_cliente=cliente, senha=senha, auto=var_auto.get(),
+                        alt_url=alt)
 
         def testar():
             d = coletar()
             if not d: return
-            if not (d['email_cliente'] and d['senha']):
-                messagebox.showwarning('Testar e-mail', 'Preencha o e-mail do cliente e a senha de app.', parent=j); return
+            if not (d['email_cliente'] and (d['senha'] or d['alt_url'])):
+                messagebox.showwarning('Testar e-mail', 'Preencha o e-mail do cliente e a senha de app (ou o envio '
+                                       'pelo Google).', parent=j); return
             j.config(cursor='watch'); j.update()
             try:
                 envio.enviar(d['email_cliente'], d['senha'], [d['email_cliente']], [],
                              'Teste do Aliber SINTEGRA', 'Teste de envio do Aliber SINTEGRA: está funcionando.\n\n'
-                             f'Os SINTEGRAs serão enviados para: {d["email_contabilidade"] or "(não configurado)"}', None, [])
+                             f'Os SINTEGRAs serão enviados para: {d["email_contabilidade"] or "(não configurado)"}', None, [],
+                             alternativo=(d['alt_url'], self.cfg.get('alt_chave')) if d['alt_url'] else None)
                 messagebox.showinfo('Testar e-mail', f'Tudo certo! Um e-mail de teste foi enviado para {d["email_cliente"]}.',
                                     parent=j)
             except envio.ErroEnvio as ex:
@@ -560,7 +574,7 @@ class App(tk.Tk):
 
     def _email_configurado(self):
         return bool(envio.lista_emails(self.cfg.get('email_contabilidade')) and self.cfg.get('email_cliente')
-                    and self.cfg.get('senha_app'))
+                    and (self.cfg.get('senha_app') or self.cfg.get('alt_url')))
 
     def enviar_contabilidade(self, apos_gerar=False):
         r = self.ultimo and self.ultimo.get('r')
@@ -606,8 +620,9 @@ class App(tk.Tk):
                     texto = nota + '\n\n' + texto
                     html = (f'<div style="font-family:Arial,sans-serif;background:#FFF4D6;border:1px solid #F2B33D;'
                             f'padding:10px 14px;margin-bottom:14px;font-size:13px"><b>{nota}</b></div>' + html)
-                n = envio.enviar(self.cfg['email_cliente'], envio.revelar(self.cfg['senha_app']), para,
-                                 envio.lista_emails(self.cfg['email_cliente']), assunto, texto, html, anexos)
+                n = envio.enviar(self.cfg['email_cliente'], envio.revelar(self.cfg.get('senha_app', '')), para,
+                                 envio.lista_emails(self.cfg['email_cliente']), assunto, texto, html, anexos,
+                                 alternativo=envio.alternativo_da_config(self.cfg))
                 if not parcial:
                     automatico.marcar_enviado(p, automatico=False)
                 msg = (f'{"Parcial enviada" if parcial else "Enviado"} para {", ".join(para)}'
@@ -691,6 +706,62 @@ class App(tk.Tk):
         rod = tk.Frame(j, bg=BG); rod.pack(fill='x', padx=26, pady=(14, 20))
         Botao(rod, 'Iniciar simulação', iniciar).pack(side='right')
         Botao(rod, 'Cancelar', j.destroy, cor=CARD2, hover=LINHA).pack(side='right', padx=8)
+
+    # ---------- envio alternativo pelo Google ----------
+    def abrir_envio_google(self, pai, var_url):
+        if not self.cfg.get('alt_chave'):
+            self.cfg['alt_chave'] = envio.nova_chave()
+            salvar_config(self.cfg)
+        codigo = envio.codigo_script(self.cfg['alt_chave'])
+        j = tk.Toplevel(pai); j.title('Envio pelo Google (alternativo)'); j.configure(bg=BG); j.transient(pai)
+        try:
+            j.iconbitmap(recurso('icone.ico'))
+        except Exception:
+            pass
+        corpo = tk.Frame(j, bg=BG); corpo.pack(padx=24, pady=(18, 6), fill='both', expand=True)
+        self._lbl(corpo, 'Envio pelo Google (alternativo)', 13, AZUL, 'bold').pack(anchor='w')
+        passos = (
+            'Use quando o antivírus ou a rede bloqueiam o envio pelo Gmail. Um pequeno script fica na conta Gmail do '
+            'cliente e envia por ela, pelo mesmo caminho dos sites. O remetente continua sendo o cliente.\n\n'
+            '1. Abra script.google.com entrando com o Gmail DO CLIENTE (o do campo "E-mail do cliente").\n'
+            '2. Clique em "Novo projeto", apague o que estiver no editor, clique em "Copiar código" aqui e cole lá. '
+            'Clique no disquete para salvar (nome: Aliber SINTEGRA).\n'
+            '3. No topo do editor, escolha a função "autorizar" e clique em "Executar". Na permissão: Revisar '
+            'permissões → escolha a conta → Avançado → Acessar Aliber SINTEGRA → Permitir.\n'
+            '4. Clique em "Implantar" → "Nova implantação" → engrenagem → "App da Web". Executar como: Eu. '
+            'Quem pode acessar: Qualquer pessoa. Clique em "Implantar" e copie o "URL do app da Web" (termina em /exec).\n'
+            '5. Cole o endereço abaixo e clique em "Testar conexão". Depois, Salvar nas Configurações.')
+        self._lbl(corpo, passos, 9, TXT, wraplength=640, justify='left').pack(anchor='w', pady=(6, 8))
+        tx = tk.Text(corpo, width=88, height=12, bg=CARD2, fg=TXT, relief='flat', font=('Consolas', 9),
+                     padx=8, pady=6, highlightthickness=0)
+        tx.insert('1.0', codigo); tx.configure(state='disabled'); tx.pack(fill='both', expand=True)
+        self._lbl(corpo, 'ENDEREÇO DO SCRIPT (URL DO APP DA WEB)', 8, SUAVE, 'bold').pack(anchor='w', pady=(10, 2))
+        en = tk.Entry(corpo, textvariable=var_url, width=88, bg=CARD2, fg=TXT, relief='flat', font=(FONTE, 10),
+                      insertbackground=TXT, highlightthickness=1, highlightbackground=LINHA, highlightcolor=AZUL)
+        en.pack(anchor='w', fill='x', ipady=5)
+        msg = self._lbl(corpo, '', 9, SUAVE, wraplength=640, justify='left'); msg.pack(anchor='w', pady=(6, 0))
+
+        def copiar():
+            j.clipboard_clear(); j.clipboard_append(codigo); msg.config(text='Código copiado.', fg=VERDE)
+
+        def testar():
+            url = var_url.get().strip()
+            if not url:
+                msg.config(text='Cole o endereço do script primeiro.', fg=AMARELO); return
+            msg.config(text='Testando…', fg=AZUL); j.update()
+            try:
+                conta = envio.testar_script(url, self.cfg['alt_chave'])
+                msg.config(text=f'✓ Funcionando. Os e-mails vão sair da conta {conta}. Clique em Salvar nas '
+                                'Configurações.', fg=VERDE)
+            except envio.ErroEnvio as ex:
+                msg.config(text=str(ex), fg=VERMELHO_HOVER)
+
+        rod = tk.Frame(j, bg=BG); rod.pack(fill='x', padx=24, pady=(10, 18))
+        Botao(rod, 'Copiar código', copiar, cor=AZUL, hover='#5C9DFF').pack(side='left')
+        Botao(rod, 'Abrir script.google.com ↗', lambda: webbrowser.open('https://script.google.com/home/projects/create'),
+              cor=CARD2, hover=LINHA).pack(side='left', padx=8)
+        Botao(rod, 'Fechar', j.destroy, cor=CARD2, hover=LINHA).pack(side='right')
+        Botao(rod, 'Testar conexão', testar).pack(side='right', padx=8)
 
     # ---------- troca de versao (tecnico) ----------
     def _janela(self, pai, titulo):
