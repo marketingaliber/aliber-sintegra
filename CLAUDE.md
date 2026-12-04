@@ -18,6 +18,15 @@ programa: explique em português simples, com passo a passo, e entregue o result
   4. Commit e push na main. Se o repositório virar privado, a troca de versão para de funcionar.
 - Arquivo novo de código precisa entrar no `File` do instalador e no `--hidden-import` do GERAR_EXE.bat.
 
+## Envio automático (2.6)
+- `automatico.rodar_vigia()`: processo único (trava na porta 127.0.0.1:47913) que chama `ciclo_vigia()` a cada 5 min.
+  Iniciado por: chave Run do Windows (`--automatico`), tarefa agendada de hora em hora "Aliber SINTEGRA" (schtasks,
+  usuário atual) e pelo app ao abrir/salvar Configurações (`iniciar_vigia()`). Reinicia sozinho se `automatico.py`
+  mudar (troca de versão). Simulação usa outra trava (47914).
+- Novas tentativas: falha de envio 30 min; erro ao gerar 1 h; senha/configuração ou arquivo bloqueado 6 h
+  (`_espera_apos`). Estado em `estado.json`: `auto_ultima`, `auto_proxima`, `auto_aviso`. Dia 1º só a partir das 6h.
+- Mês sem nenhum XML: arquivo sem movimento (10, 11, 90) com endereço do cadastro do PDV+ (`PDV.empresa`).
+
 ## Regras
 - Nunca subir dados de clientes (bancos .db, SINTEGRA .TXT, XMLs, planilhas).
 - Antes de publicar, regenerar o SINTEGRA de 09/2026 da Ubá Utilidades e conferir que continua

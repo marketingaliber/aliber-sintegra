@@ -3,11 +3,11 @@
 Gera o arquivo SINTEGRA (Convênio ICMS 57/95) direto do banco do PDV+ e envia para a contabilidade
 o SINTEGRA, os XMLs de entrada e saída e um relatório Excel de entradas e saídas.
 
-Versão atual: **2.5.4**
+Versão atual: **2.6**
 
 ## Download
 
-**[Baixar Instalar-AliberSintegra-2.5.4.exe](https://github.com/marketingaliber/aliber-sintegra/raw/main/versoes/Instalar-AliberSintegra-2.5.1.exe)**
+**[Baixar Instalar-AliberSintegra-2.6.exe](https://github.com/marketingaliber/aliber-sintegra/raw/main/versoes/Instalar-AliberSintegra-2.5.1.exe)**
 
 Na primeira instalação é preciso internet (o instalador baixa o Python oficial do python.org). Versões
 anteriores ficam na pasta `versoes/`.
@@ -19,8 +19,9 @@ anteriores ficam na pasta `versoes/`.
 - **Botão "Gerar e enviar à contabilidade"** (ativo com os e-mails configurados): escolhe o mês, gera o SINTEGRA, o relatório Excel e os zips de XML, confere os
   totais com o banco do PDV+ e envia à contabilidade (mês encerrado: envia direto; mês em andamento: pergunta e
   envia como PARCIAL).
-- **Envio automático**: a partir do dia 1º, ao ligar o computador, gera o mês anterior, copia para a Área de
-  Trabalho e envia (Gmail do cliente, com senha de app).
+- **Envio automático**: um vigia em segundo plano (iniciado no login, ao abrir o app e por tarefa agendada de hora
+  em hora) confere a cada 5 minutos; a partir do dia 1º gera o mês anterior, copia para a Área de Trabalho e envia
+  (Gmail do cliente, com senha de app), repetindo sozinho quando falha.
 - **Escolher versão** (Configurações, senha do técnico): instala qualquer versão publicada em `versoes/`.
 - **Simular envio automático**: testa a rotina do dia 1º sem mexer no relógio do Windows.
 - Lê uma cópia do banco do PDV+ (`C:\PDV+\.dart_tool\sqflite_common_ffi\databases\navi_db.db`); nunca grava nele.
@@ -49,6 +50,7 @@ Instruções de uso completas em `LEIA-ME.txt`.
 
 ## Histórico
 
+- **2.6**: envio automático por vigia em segundo plano (confere a cada 5 min, tarefa agendada de hora em hora, novas tentativas automáticas, status na tela); mês sem notas gera arquivo sem movimento.
 - **2.5.4**: envio pelo Gmail tenta a porta 587 quando a 465 é bloqueada ("Connection unexpectedly closed") e reconecta se cair no meio.
 - **2.5.3**: entrada do PDV+ com item sem número do item da nota travava a geração (TypeError int/NoneType); agora gera com aviso.
 - **2.5.2**: diferença de centavos (rateio da taxa de serviço/desconto) gerava erro "soma do reg 61 difere das NFC-e"; agora vale o total da nota.

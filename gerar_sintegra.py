@@ -11,7 +11,7 @@ import argparse, calendar, collections, glob, json, os, re, shutil, sqlite3, sys
 import xml.etree.ElementTree as ET
 
 NS = {'n': 'http://www.portalfiscal.inf.br/nfe'}
-VERSAO_MOTOR = '2.6.1'
+VERSAO_MOTOR = '2.6.2'
 
 # ---------------------------------------------------------------- utilitarios
 def T(r, x, d=None):
@@ -185,6 +185,15 @@ class PDV:
         self.canceladas = {r[0] for r in self.db.execute("select chave_acesso from nota_fiscal where situacao=3")}
         d = self.db.execute("select razao_social,inscricao_estadual,fone from dados_empresa limit 1").fetchone()
         self.empresa = dict(zip(('razao', 'ie', 'fone'), d)) if d else {}
+        # endereco completo: so usado quando o mes nao tem nenhum XML (sem movimento)
+        try:
+            e = self.db.execute("select d.cpf_cnpj,d.logradouro,d.numero,d.complemento,d.bairro,d.cep,c.descricao,c.sigla_estado "
+                                "from dados_empresa d left join cidade c on c.id_cidade=d.id_cidade "
+                                "where d.data_hora_deletado is null limit 1").fetchone()
+            if e:
+                self.empresa.update(dict(zip(('cnpj', 'lgr', 'nro', 'cpl', 'bai', 'cep', 'mun', 'uf'), e)))
+        except sqlite3.Error:
+            pass
 
 class Cadastro:
     """Cadastro neutro em JSON, para sistemas que nao sao o PDV+ (ex.: K-Chef). Mesma interface da classe PDV.
@@ -250,10 +259,18 @@ def gerar(a):
     alld = {**ent, **sai}
     # ---- empresa: CNPJ por argumento ou deduzido (emitente das saidas / destinatario das entradas)
     cnpj = dig(a.cnpj, 14) if a.cnpj else None
+    pe = (pdv.empresa if pdv and getattr(pdv, 'empresa', None) else {}) or {}
     if not cnpj:
         c = collections.Counter([T(d['inf'], 'n:emit/n:CNPJ') for d in sai.values()] +
                                 [T(d['inf'], 'n:dest/n:CNPJ') for d in ent.values()])
-        cnpj = c.most_common(1)[0][0]; info.append(f'CNPJ deduzido dos XMLs: {cnpj}')
+        c.pop(None, None)
+        if c:
+            cnpj = c.most_common(1)[0][0]; info.append(f'CNPJ deduzido dos XMLs: {cnpj}')
+        elif re.sub(r'\D', '', pe.get('cnpj') or ''):
+            cnpj = dig(pe['cnpj'], 14)
+            avisos.add('Nenhuma nota (NF-e/NFC-e) no periodo: arquivo SEM MOVIMENTO, com os dados da empresa do PDV+.')
+        else:
+            print('ERRO: nenhum XML no periodo e CNPJ da empresa nao informado (use --cnpj).'); return 2
     emp_inf = None
     for d in list(sai.values()) + list(ent.values()):
         if T(d['inf'], 'n:emit/n:CNPJ') == cnpj: emp_inf = d['inf'].find('n:emit', NS); break
@@ -263,15 +280,16 @@ def gerar(a):
     end = emp_inf.find('n:enderEmit', NS) if emp_inf is not None and emp_inf.find('n:enderEmit', NS) is not None else (emp_inf.find('n:enderDest', NS) if emp_inf is not None else None)
     razao = a.razao or T(emp_inf, 'n:xNome') or (pdv.empresa.get('razao') if pdv else '') or ''
     ie = re.sub(r'\D', '', a.ie or T(emp_inf, 'n:IE') or (pdv.empresa.get('ie') if pdv and pdv.empresa else '') or '')
-    uf = a.uf or T(end, 'n:UF') or 'MG'
+    uf = a.uf or T(end, 'n:UF') or (pe.get('uf') if emp_inf is None else '') or 'MG'
     if uf == 'MG' and len(ie) < 13 and mg_ie_ok(ie.zfill(13)):
         info.append(f'IE {ie} completada com zeros a esquerda para 13 digitos (digito verificador de MG confere).'); ie = ie.zfill(13)
     elif uf == 'MG' and len(ie) == 13 and not mg_ie_ok(ie):
         avisos.add('IE de MG com digito verificador invalido: conferir a IE informada.')
-    emp = dict(cnpj=cnpj, ie=ie, nome=razao, mun=a.municipio or T(end, 'n:xMun') or '', uf=uf,
-               lgr=a.logradouro or T(end, 'n:xLgr') or '', nro=a.numero or T(end, 'n:nro') or '0',
-               cpl=a.complemento if a.complemento is not None else (T(end, 'n:xCpl') or ''),
-               bai=a.bairro or T(end, 'n:xBairro') or '', cep=dig(a.cep or T(end, 'n:CEP'), 8),
+    sx = pe if emp_inf is None else {}  # sem XML da empresa no mes: endereco do cadastro do PDV+
+    emp = dict(cnpj=cnpj, ie=ie, nome=razao, mun=a.municipio or T(end, 'n:xMun') or sx.get('mun') or '', uf=uf,
+               lgr=a.logradouro or T(end, 'n:xLgr') or sx.get('lgr') or '', nro=a.numero or T(end, 'n:nro') or sx.get('nro') or '0',
+               cpl=a.complemento if a.complemento is not None else (T(end, 'n:xCpl') or sx.get('cpl') or ''),
+               bai=a.bairro or T(end, 'n:xBairro') or sx.get('bai') or '', cep=dig(a.cep or T(end, 'n:CEP') or sx.get('cep'), 8),
                contato=a.contato or razao, tel=dig(a.telefone or T(end, 'n:fone') or '', 12))
     if not (a.telefone or T(end, 'n:fone')): avisos.add('TELEFONE nao informado: registro 11 ficou zerado (o validador aponta erro). Pergunte ao usuario.')
 

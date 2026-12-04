@@ -1,12 +1,12 @@
 """Aliber SINTEGRA - gera o arquivo SINTEGRA direto do banco do PDV+."""
 import json, os, queue, shutil, subprocess, sys, threading, traceback, webbrowser
-from datetime import date
+from datetime import date, datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 import motor_pdv, envio, automatico, versoes
 
-VERSAO = '2.5.4'
+VERSAO = '2.6'
 APP_DIR = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'AliberSintegra')
 CONFIG = os.path.join(APP_DIR, 'config.json')
 
@@ -231,7 +231,9 @@ class App(tk.Tk):
                 registrar_erro(traceback.format_exc()); self.empresa = {}
         if self.cfg.get('auto'):
             automatico.configurar_inicializacao(True)   # mantém o início com o Windows apontando para esta instalação
+            automatico.iniciar_vigia()                  # garante o vigia do envio automático rodando
         self._mostrar_empresa()
+        self.after(60000, self._atualizar_auto)
         if not banco or not self.cfg.get('telefone') or 'email_contabilidade' not in self.cfg:
             messagebox.showinfo('Configuração', 'Preencha as configurações: telefone de contato, e-mail da '
                                 'contabilidade e e-mail do cliente (Gmail) para o envio automático.', parent=self)
@@ -256,6 +258,12 @@ class App(tk.Tk):
         self.bt_gerar_enviar.habilitar(ativo and email)
         self.lb_dica_email.config(text='' if email else 'Para enviar, configure os e-mails em ⚙ Configurações.')
 
+    def _atualizar_auto(self):
+        try:
+            self._mostrar_auto()
+        finally:
+            self.after(60000, self._atualizar_auto)
+
     def _mostrar_auto(self):
         est = automatico.carregar_estado()
         env = est.get('enviados', {})
@@ -266,8 +274,24 @@ class App(tk.Tk):
         if self.cfg.get('auto'):
             d, ref = automatico.proximo_envio(est)
             quando = 'hoje' if d == date.today() else d.strftime('%d/%m/%Y')
-            self.lb_auto.config(text=f'✉  Envio automático ATIVO  ·  próximo: {quando} (ref. {ref[5:]}/{ref[:4]})  →  '
-                                     f'{self.cfg.get("email_contabilidade", "")}{ult}', fg=VERDE)
+            texto = (f'✉  Envio automático ATIVO  ·  próximo: {quando} (ref. {ref[5:]}/{ref[:4]})  →  '
+                     f'{self.cfg.get("email_contabilidade", "")}{ult}')
+            cor = VERDE
+            a = est.get('auto_ultima') or {}
+            if a and a.get('resultado') != 'enviado' and a.get('periodo') not in env:
+                try:
+                    q = datetime.fromisoformat(a['quando']).strftime('%d/%m %H:%M')
+                    prox = est.get('auto_proxima')
+                    prox = datetime.fromisoformat(prox).strftime('%d/%m %H:%M') if prox else '—'
+                except Exception:
+                    q, prox = a.get('quando', ''), '—'
+                texto += (f'\n⚠  Tentativa automática de {a["periodo"][5:]}/{a["periodo"][:4]} em {q} não enviou: '
+                          f'{(a.get("motivo") or a.get("resultado"))[:150]}  ·  nova tentativa: {prox}')
+                cor = AMARELO
+            elif d == date.today() and not automatico.vigia_rodando():
+                texto += '\n⚠  O vigia do envio automático não está rodando. Feche e abra o Aliber SINTEGRA.'
+                cor = AMARELO
+            self.lb_auto.config(text=texto, fg=cor)
         else:
             self.lb_auto.config(text='✉  Envio automático desligado (ative em Configurações)' + ult, fg=SUAVE)
 
@@ -401,6 +425,8 @@ class App(tk.Tk):
                 est['inicio_auto'] = automatico.mes_atual()   # primeiro envio automático: próximo dia 1º
                 automatico.salvar_estado(est)
             ok = automatico.configurar_inicializacao(d['auto'])
+            if d['auto']:
+                automatico.iniciar_vigia()
             if sys.platform == 'win32' and not ok:
                 messagebox.showwarning('Envio automático', 'Não consegui registrar o programa para iniciar com o '
                                        'Windows. Veja o arquivo de log em ' + APP_DIR, parent=j)

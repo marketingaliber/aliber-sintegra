@@ -1,6 +1,13 @@
-ALIBER SINTEGRA - versao 2.5.4
+ALIBER SINTEGRA - versao 2.6
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+NOVIDADES DA 2.6 (envio automatico)
+- O envio automatico nao depende mais de reiniciar o computador: um
+  vigia em segundo plano confere a cada 5 minutos e tenta de novo
+  sozinho quando falha (ver "COMO FUNCIONA O AUTOMATICO").
+- Tela principal mostra o motivo da ultima falha e a proxima tentativa.
+- Mes sem nenhuma nota nao trava mais: gera o arquivo sem movimento.
 
 CORRECAO DA 2.5.4
 - Envio: "Sem conexao com o Gmail ... Connection unexpectedly closed".
@@ -148,22 +155,34 @@ Pelo Prompt de Comando (opcional), o mesmo teste:
    AliberSintegra.exe --automatico --simular 01/11/2026
 
 ============================================================
-COMO FUNCIONA O AUTOMATICO
+COMO FUNCIONA O AUTOMATICO (desde a 2.6)
 ============================================================
-- A partir do dia 1o, quando o computador for ligado, o programa espera
-  cerca de 1 minuto (para o PDV+ e a internet subirem) e:
-  1) gera o SINTEGRA, o relatorio Excel e os zips de XML do mes anterior;
+- Um "vigia" leve fica rodando em segundo plano (sem janela). Ele e
+  aberto ao entrar no Windows, ao abrir o Aliber SINTEGRA e, como
+  garantia, por uma tarefa agendada do Windows de hora em hora.
+  NAO precisa reiniciar o computador: funciona com o PC ligado direto.
+- A cada 5 minutos o vigia confere se o mes anterior ja foi enviado.
+  A partir do dia 1o (no dia 1o, so depois das 6h), se nao foi:
+  1) gera o SINTEGRA, o relatorio Excel e os zips de XML;
   2) copia o SINTEGRA .TXT para a Area de Trabalho;
   3) envia tudo para a contabilidade.
-- Se nao ligarem o computador no dia 1o, ele faz no primeiro dia em que
-  for ligado. Depois de enviado, nao envia de novo naquele mes.
-- Sem internet: tenta de novo varias vezes por cerca de 2 horas e, se
-  nao conseguir, tenta na proxima vez que o computador ligar.
-- Um aviso aparece no canto da tela: verde (enviado), amarelo (enviado
-  com observacoes, ou gerado sem conseguir enviar) ou vermelho (nao
-  enviado: o arquivo precisa ser conferido, fale com a Aliber).
-- Ele NAO envia sozinho se o SINTEGRA tiver erro ou se a conferencia
-  com o banco do PDV+ der divergencia.
+- Se falhar, tenta de novo sozinho:
+  - sem internet / Gmail fora / bloqueio: a cada 30 minutos;
+  - erro ao gerar (ex.: banco do PDV+ ocupado): a cada 1 hora;
+  - senha de app errada ou arquivo com erro: a cada 6 horas (precisa
+    de alguem corrigir).
+- A tela principal mostra a ultima tentativa que falhou, o motivo e a
+  hora da proxima tentativa. Aviso no canto da tela: verde (enviado),
+  amarelo (enviado com observacoes ou nao enviado) ou vermelho (erro);
+  o mesmo aviso de falha aparece no maximo a cada 6 horas.
+- Mes sem nenhuma nota: gera o arquivo SEM MOVIMENTO (registros 10, 11
+  e 90) com os dados da empresa do PDV+ e envia.
+- Depois de enviado, nao envia de novo naquele mes. Ele NAO envia
+  sozinho se o SINTEGRA tiver erro ou se a conferencia com o banco do
+  PDV+ der divergencia.
+- Ao atualizar a versao, o vigia se reinicia sozinho com o codigo novo.
+- Desligar o envio automatico em Configuracoes encerra o vigia e
+  remove a tarefa agendada.
 
 IMPORTANTE: notas de compra lancadas no PDV+ DEPOIS do dia 1o nao vao
 no envio automatico. O programa avisa quais notas do mes estavam sem
