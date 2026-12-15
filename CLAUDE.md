@@ -38,6 +38,8 @@ programa: explique em português simples, com passo a passo, e entregue o result
 - Nunca subir dados de clientes (bancos .db, SINTEGRA .TXT, XMLs, planilhas).
 - Antes de publicar, regenerar o SINTEGRA de 09/2026 da Ubá Utilidades e conferir que continua
   idêntico ao validado (quando o gerador não mudou de propósito).
+- Autorização válida = cStat 100 OU 150 (fora de prazo, contingência transmitida tarde): `gerar_sintegra.CSTAT_AUTORIZADA`,
+  usado também em `motor_pdv.extrair_xmls`. Caso real: Praia Park 11/2026, NFC-e 6, 8, 15, 35, 39, 46.
 - Advertências conhecidas e aceitas do validador: "Série inválida" no registro 61 (série numérica da
   NFC-e; o manual só prevê letras) e "Base de cálculo do ICMS" no 61R (Simples Nacional, sem ICMS).
 - Uso e consumo (motor 2.6.0, pedido para a Apice/K-Chef): `--entradas-uso-consumo <pasta>` ou, no cadastro-json,

@@ -98,7 +98,8 @@ def extrair_xmls(db, periodo, pasta, pasta_originais=None):
             "and data_hora_emissao >= ? and data_hora_emissao < ?", (ini, fim)):
         nfe = re.search(r'<NFe[ >].*?</NFe>', _txt(env), re.S)
         prot = re.search(r'<protNFe[ >].*?</protNFe>', _txt(ret), re.S)
-        if not (nfe and prot and '<cStat>100</cStat>' in prot.group()):
+        cstat = re.search(r'<cStat>(\d+)</cStat>', prot.group()) if prot else None
+        if not (nfe and cstat and cstat.group(1) in gerar_sintegra.CSTAT_AUTORIZADA):
             st['sem_protocolo'].append(f'{"NFC-e" if modelo == "65" else "NF-e"} {num}')
             continue
         sub = 'canceladas' if sit == 3 else 'autorizadas'

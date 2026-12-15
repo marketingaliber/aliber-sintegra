@@ -1,6 +1,15 @@
-ALIBER SINTEGRA - versao 2.6.1
+ALIBER SINTEGRA - versao 2.6.2
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+CORRECAO DA 2.6.2
+- NFC-e emitida em contingencia (offline) e transmitida depois do prazo
+  recebe da SEFAZ o codigo 150 ("Autorizado o uso da NF-e, autorizacao
+  fora de prazo"). O programa so aceitava o codigo 100 e deixava essas
+  notas fora do SINTEGRA, do relatorio e dos XMLs; a conferencia com o
+  banco dava divergencia e o envio automatico ficava bloqueado.
+  Agora as notas com codigo 150 entram normalmente.
+  Depois de atualizar, gere e envie de novo os meses afetados.
 
 NOVIDADES DA 2.6.1 (antivirus bloqueando o envio)
 - Quando o envio pelo Gmail falha nas portas 465 e 587 ("Connection

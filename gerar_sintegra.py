@@ -11,7 +11,9 @@ import argparse, calendar, collections, glob, json, os, re, shutil, sqlite3, sys
 import xml.etree.ElementTree as ET
 
 NS = {'n': 'http://www.portalfiscal.inf.br/nfe'}
-VERSAO_MOTOR = '2.6.2'
+VERSAO_MOTOR = '2.6.3'
+# 100 = autorizado; 150 = autorizado fora de prazo (NFC-e/NF-e em contingencia transmitida depois do prazo)
+CSTAT_AUTORIZADA = ('100', '150')
 
 # ---------------------------------------------------------------- utilitarios
 def T(r, x, d=None):
@@ -321,7 +323,7 @@ def gerar(a):
         elif dest_cnpj == cnpj and emit_cnpj != cnpj: tipo = 'E'
         else:
             avisos.add(f'{rot} (chave ...{chave[-8:]}): nao pertence ao CNPJ {cnpj} como entrada ou saida; ignorada.'); continue
-        if d['cstat'] != '100':
+        if d['cstat'] not in CSTAT_AUTORIZADA:
             avisos.add(f'{rot}: protocolo cStat={d["cstat"]} (nao autorizada); ignorada.'); continue
         cancelada = d['cancel_path'] or chave in canc
         dt = data_doc(d, tipo)
