@@ -1,6 +1,10 @@
-ALIBER SINTEGRA - versao 2.6.2
+ALIBER SINTEGRA - versao 2.6.3
 Gera o SINTEGRA (Convenio ICMS 57/95) direto do banco do PDV+ e envia
 automaticamente para a contabilidade todo mes.
+
+NOVIDADE DA 2.6.3
+- Icone novo: o "A" vermelho da Aliber em cima de um livro branco, com
+  fundo preto (programa, atalhos e instalador).
 
 CORRECAO DA 2.6.2
 - NFC-e emitida em contingencia (offline) e transmitida depois do prazo
